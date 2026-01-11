@@ -1,0 +1,595 @@
+\documentclass[10pt,a4paper]{article}
+
+% Paquetes básicos
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,provide=*]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+
+% Configuración de enlaces
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+% Configuración de código
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10},
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!60!black},
+    stringstyle=\color{orange},
+    showstringspaces=false,
+    numbers=none,
+    xleftmargin=0.5cm,
+    xrightmargin=0.5cm
+}
+
+% Header y footer
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{TokenSnare - Grupo Allsafe}
+\lhead{Seguridad de la Información}
+\rfoot{Página \thepage}
+
+\begin{document}
+
+% ===================
+% PORTADA
+% ===================
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+
+    {\Large \textbf{Universidad de Buenos Aires}}\\[0.3cm]
+    {\Large Facultad de Ciencias Exactas y Naturales}\\[0.3cm]
+    {\Large Departamento de Computación}\\[2cm]
+
+    {\Huge \textbf{TokenSnare}}\\[0.5cm]
+    {\LARGE Diseño e Implementación de Honeytokens}\\[2cm]
+
+    {\Large \textbf{Seguridad de la Información}}\\[0.3cm]
+    {\Large Segundo Cuatrimestre 2025}\\[0.3cm]
+    {\Large TP1 - TokenSnare}\\[2cm]
+
+    \begin{tabular}{ll}
+        \textbf{Grupo:} & Allsafe \\[1cm]
+    \end{tabular}
+
+    \begin{tabular}{|l|c|l|}
+        \hline
+        \textbf{Nombre} & \textbf{LU} & \textbf{Email} \\
+        \hline
+        Bryan Jafet Gutierrez Anco & 1146/21 & bryanchoi1510@gmail.com \\
+        \hline
+        Emiliano Gaston Castro Sendega & 467/22 & emilianocastrosendega@gmail.com \\
+        \hline
+        Juan Bautista Maldonado & 164/22 & Jbmaldonado2003@gmail.com \\
+        \hline
+        Gonzalo Monasterio & 153/18 & gonzamonas@gmail.com \\
+        \hline
+    \end{tabular}
+
+    \vfill
+    {\large Diciembre 2025}
+\end{titlepage}
+
+% ===================
+% ÍNDICE
+% ===================
+\tableofcontents
+\newpage
+
+% ===================
+% 1. INTRODUCCIÓN TEÓRICA
+% ===================
+\section{Introducción Teórica}
+
+\subsection{¿Qué son los Honeytokens?}
+
+Los honeytokens son recursos digitales trampa diseñados como parte de una estrategia de defensa proactiva en ciberseguridad. A diferencia de las medidas de seguridad tradicionales que buscan prevenir o bloquear ataques, los honeytokens funcionan como señuelos que permiten detectar intrusiones de manera temprana.
+
+Un honeytoken puede tomar diversas formas: un archivo PDF aparentemente confidencial, una clave de API falsa en un repositorio de código, una cuenta de usuario inactiva, o cualquier otro recurso digital que parezca valioso para un atacante. La característica fundamental es que estos recursos nunca deberían ser accedidos en operaciones legítimas, por lo que cualquier interacción con ellos indica actividad sospechosa o maliciosa.
+
+El concepto se basa en la premisa de que un atacante que ha logrado acceso a un sistema buscará explorar y exfiltrar información valiosa. Al colocar honeytokens estratégicamente, las organizaciones pueden:
+
+\begin{itemize}
+    \item \textbf{Detectar intrusiones tempranas}: Antes de que el atacante alcance activos reales.
+    \item \textbf{Identificar movimiento lateral}: Cuando un atacante se mueve dentro de la red.
+    \item \textbf{Obtener inteligencia}: Información sobre las técnicas y objetivos del atacante.
+    \item \textbf{Reducir el tiempo de detección}: Alertas inmediatas ante cualquier interacción.
+\end{itemize}
+
+\subsection{Mecanismos de Call Home}
+
+El mecanismo de ``call home'' (llamada a casa) es el componente técnico que permite a un honeytoken notificar al defensor cuando ha sido accedido. Este mecanismo debe ser:
+
+\begin{itemize}
+    \item \textbf{Silencioso}: No alertar al atacante de que ha caído en una trampa.
+    \item \textbf{Confiable}: Funcionar en la mayoría de los entornos.
+    \item \textbf{Informativo}: Proporcionar datos útiles como IP de origen y timestamp.
+\end{itemize}
+
+A continuación, se describen los mecanismos investigados e implementados para cada tipo de archivo:
+
+\subsubsection{Documentos PDF}
+
+Los archivos PDF soportan múltiples mecanismos de callback. Hasta ahora hay implementados 5 mecanismos de alerta:
+
+\begin{itemize}
+    \item \textbf{Inserción de payload JavaScript}: Se inyecta código JavaScript a nivel de documento utilizando la función \texttt{writer.add\_js()} de la librería PyPDF2. Esta función almacena el código JS en un Action Dictionary de tipo JavaScript (\texttt{/S /JavaScript}), el cual se guarda en \texttt{/Names} dentro de \texttt{/Catalog} (el root del PDF). El estándar PDF dicta que todos los scripts registrados en \texttt{/Names/JavaScript} deben cargarse y ejecutarse durante la fase de inicialización del lector.
+
+    El script inyectado utiliza la función interna de Adobe \texttt{this.submitForm(url)} para realizar una petición HTTP de tipo POST al servidor inmediatamente después de abrir el documento. Se utiliza el envío de formulario (POST) en lugar de un GET, ya que el primero suele evitar disparar ventanas de advertencia, manteniendo el sigilo. La función \texttt{payloadJs} incluye la instrucción \texttt{this.dirty = false}, lo que evita que el lector de PDF pregunte al usuario si desea guardar cambios al cerrar, manteniendo así la discreción. El servidor garantiza el sigilo al responder con un FDF vacío (código 200).
+
+    \item \textbf{Texto Visible Carnada}: Frase tentadora que incentiva al atacante a seguir el link que lleva directamente a nuestro endpoint.
+
+    \item \textbf{Anotación Invisible Carnada}: Área clickeable masiva que conecta directamente con el endpoint.
+
+    \item \textbf{Inserción de OpenAction}: El estándar PDF define acciones mediante diccionarios que, a través de la clave \texttt{/S} (Subtipo), indican la operación a realizar. En este mecanismo, se usa la acción \texttt{/URI} (para manejar hipervínculos) referenciada en el Action Dictionary de la entrada \texttt{/OpenAction}. Al abrir el documento, el visualizador busca explícitamente la clave \texttt{/OpenAction} y ejecuta la acción a la que hace referencia. En este caso, la acción \texttt{/URI} invoca el manejador de hipervínculos del sistema operativo, llamando así a nuestro endpoint.
+
+    Este mecanismo no es sigiloso, ya que al abrir el archivo dispara una ventana emergente. Por esta razón, el diccionario y la referencia se agregan manualmente en el código y no se incluyen si se usa el modo \texttt{--stealth}.
+
+    \item \textbf{Inserción de Additional Actions}: Funciona de manera similar a Open Actions, pero la acción se activa al renderizar una página. También utiliza la acción \texttt{/URI}. Tampoco se agrega si se usa el modo \texttt{--stealth}.
+\end{itemize}
+
+\paragraph{Los lectores/visualizadores}
+
+La efectividad del honeytoken depende totalmente del software que utilice la "víctima" para abrir el archivo. Podemos dividir el comportamiento en dos grandes grupos:
+
+\begin{itemize}
+    \item \textbf{Lectores Corporativos de Escritorio} (El objetivo principal): Un ejemplo es Adobe Acrobat. Estos lectores ejecutan el script de inicio y permiten aprovechar la función nativa \texttt{submitForm}. Frente a Open Actions (OA) y Additional Actions (AA), Adobe respeta estas instrucciones de auto-arranque, aunque por seguridad, suele interrumpir la ejecución automática mostrando una ventana de diálogo de advertencia.
+
+    \item \textbf{Navegadores Web/Sandboxes} (El entorno restringido): Lectores como Chrome, Edge y Firefox operan en un entorno aislado o "Sandbox". Su prioridad es la seguridad web, no la funcionalidad completa del PDF. En estos entornos, ninguno de los mecanismos automáticos funciona.
+\end{itemize}
+
+La limitación de que la alerta automática solo funcione en Adobe y no en navegadores es un estándar de la industria. Incluso herramientas comerciales líderes como Canarytokens sufren esta misma limitación, indicando que sus alertas solo funcionan en lectores 'razonablemente compatibles' (es decir, Adobe Acrobat), ya que los navegadores modernos bloquean estas conexiones por diseño.
+
+\subsubsection{Documentos Microsoft Word (.docx)}
+
+Los documentos Word utilizan el formato Office Open XML, que es esencialmente un archivo ZIP conteniendo XMLs estructurados.
+
+\textbf{Template Externo (attachedTemplate)}: Word permite vincular un documento a una plantilla externa mediante una URL. Al abrir el documento, Word intenta cargar la plantilla desde la ubicación especificada, generando una petición HTTP. Este mecanismo se implementa modificando el archivo \texttt{word/settings.xml} y su archivo de relaciones correspondiente.
+
+La técnica es particularmente efectiva porque:
+\begin{itemize}
+    \item Funciona sin macros (no requiere habilitar contenido)
+    \item Es silenciosa (no muestra advertencias al usuario)
+    \item Compatible con múltiples versiones de Microsoft Word
+\end{itemize}
+
+\subsubsection{Códigos QR}
+
+Los códigos QR son una forma simple pero efectiva de honeytoken.
+
+\textbf{URL Embebida}: El código QR codifica directamente la URL de callback. Cuando un usuario escanea el código con su dispositivo móvil, el navegador abre la URL, generando la petición HTTP al servidor.
+
+Esta técnica es útil para:
+\begin{itemize}
+    \item Documentos impresos
+    \item Carteles o señalética física
+    \item Verificar si alguien está fotografiando documentos sensibles
+\end{itemize}
+
+\subsubsection{Páginas Web (Web Clone)}
+
+Las páginas HTML ofrecen múltiples vectores de callback:
+
+\textbf{Tracking Pixel}: Una imagen de 1x1 píxel, invisible para el usuario, cuyo \texttt{src} apunta al servidor de callback. El navegador automáticamente intenta cargar la ``imagen'', generando una petición GET.
+
+\begin{lstlisting}[language=HTML]
+<img src="http://servidor/callback"
+     style="width:1px;height:1px;opacity:0;">
+\end{lstlisting}
+
+\textbf{Fetch API}: JavaScript puede realizar peticiones HTTP silenciosas usando la Fetch API. Con \texttt{mode: "no-cors"}, la petición se envía sin importar las restricciones CORS.
+
+\begin{lstlisting}
+fetch("http://servidor/callback", { mode: "no-cors" });
+\end{lstlisting}
+
+\subsubsection{Ejecutables Binarios}
+
+Los ejecutables ofrecen el mecanismo más directo:
+
+\textbf{HTTP Request}: Un programa compilado que, al ejecutarse, realiza una petición HTTP GET a la URL de callback. Utilizando Go para la compilación, es posible generar binarios para múltiples plataformas (Windows, Linux, macOS) desde una única máquina de desarrollo.
+
+\begin{lstlisting}[language=Go]
+func main() {
+    client := &http.Client{Timeout: 5 * time.Second}
+    client.Get("http://servidor/callback")
+}
+\end{lstlisting}
+
+\newpage
+
+% ===================
+% 2. DISEÑO E IMPLEMENTACIÓN
+% ===================
+\section{Diseño e Implementación}
+
+\subsection{Arquitectura General}
+
+TokenSnare sigue una arquitectura cliente-servidor con dos componentes principales:
+
+\begin{figure}[h]
+\centering
+\begin{verbatim}
++------------------------------------------------------------------+
+|                          TOKENSNARE                               |
++------------------------------------------------------------------+
+|                                                                   |
+|  +------------------+              +---------------------------+  |
+|  |  tokensnare-cli  |              |   tokensnare-server       |  |
+|  |   (Generador)    |   HTTP API   |   (Servidor de Alertas)   |  |
+|  |                  |<------------>|                           |  |
+|  |  - gen_pdf.py    |              |  - FastAPI                |  |
+|  |  - gen_word.py   |              |  - SQLite                 |  |
+|  |  - gen_qr.py     |              |  - Logging                |  |
+|  |  - gen_web.py    |              |                           |  |
+|  |  - gen_bin.py    |              |  POST /api/tokens/register|  |
+|  |                  |              |  GET  /c/{token_id}       |  |
+|  +------------------+              +---------------------------+  |
+|           |                                     ^                 |
+|           v                                     |                 |
+|  +------------------+      Callback HTTP        |                 |
+|  | Honeytoken File  |---------------------------+                 |
+|  | (PDF/DOCX/HTML/  |   (cuando victima abre)                     |
+|  |  QR/EXE)         |                                             |
+|  +------------------+                                             |
++------------------------------------------------------------------+
+\end{verbatim}
+\caption{Arquitectura de TokenSnare}
+\end{figure}
+
+\textbf{Flujo de operación:}
+\begin{enumerate}
+    \item El usuario ejecuta la CLI especificando el tipo de token deseado
+    \item La CLI registra el token en el servidor via POST \texttt{/api/tokens/register}
+    \item El servidor genera un UUID único y devuelve la URL de callback
+    \item La CLI genera el archivo con el mecanismo de callback embebido
+    \item El usuario distribuye el honeytoken en ubicaciones estratégicas
+    \item Cuando alguien abre/ejecuta el honeytoken, se dispara el callback
+    \item El servidor registra la activación y genera una alerta
+\end{enumerate}
+
+\subsection{Servidor de Alertas (tokensnare-server)}
+
+El servidor está implementado en Python utilizando FastAPI, un framework moderno de alto rendimiento.
+
+\textbf{Tecnologías utilizadas:}
+\begin{itemize}
+    \item FastAPI 0.109.0 - Framework web asíncrono
+    \item SQLAlchemy 2.0.25 - ORM para persistencia
+    \item SQLite - Base de datos embebida
+    \item Uvicorn - Servidor ASGI
+    \item Pulumi - Infrastructure as Code para AWS
+\end{itemize}
+
+\textbf{Modelo de datos:}
+
+\begin{lstlisting}[language=Python]
+class Token(Base):
+    __tablename__ = "tokens"
+    token_id = Column(String, primary_key=True, index=True)
+    message = Column(String, nullable=True)
+    activations = relationship("Activation", back_populates="token")
+
+class Activation(Base):
+    __tablename__ = "activations"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    token_id = Column(String, ForeignKey("tokens.token_id"), nullable=False)
+    activated_at = Column(DateTime, default=datetime.utcnow)
+    source_ip = Column(String)
+    request_body = Column(String)
+\end{lstlisting}
+
+\textbf{Endpoints:}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|l|l|p{7cm}|}
+\hline
+\textbf{Método} & \textbf{Ruta} & \textbf{Descripción} \\
+\hline
+GET & \texttt{/} & Estado del servicio \\
+\hline
+POST & \texttt{/api/tokens/register} & Registrar nuevo token \\
+\hline
+GET/POST & \texttt{/c/\{token\_id\}} & Callback de activación \\
+\hline
+GET & \texttt{/alertar/\{token\_id\}} & Callback alternativo con redirección \\
+\hline
+\end{tabular}
+\caption{Endpoints del servidor}
+\end{table}
+
+El endpoint de callback está diseñado para ser silencioso y compatible con múltiples tipos de honeytokens. Retorna código 204 (No Content) para peticiones GET, y respuestas FDF para formularios PDF.
+
+\subsection{Generador de Tokens (tokensnare-cli)}
+
+La CLI está implementada en Python y dockerizada para facilitar su uso sin dependencias locales.
+
+\textbf{Estructura del código:}
+
+\begin{lstlisting}
+cli/
+  Dockerfile
+  requirements.txt
+  tokensnare_cli.py      # Punto de entrada
+  generadores/
+    gen_base.py        # Clase abstracta base
+    gen_pdf.py         # Generador PDF
+    gen_word.py        # Generador Word
+    gen_qr.py          # Generador QR
+    gen_web.py         # Generador Web
+    gen_bin.py         # Generador Binarios
+\end{lstlisting}
+
+Se utiliza el patrón Template Method mediante una clase base abstracta que define la interfaz común para todos los generadores.
+
+\subsubsection{Generador PDF}
+
+La elección del modo (\texttt{--source}) y el modo de operación (\texttt{--stealth}) determina el comportamiento del generador. Si se especifica el parámetro \texttt{--source}, el honeytoken se construye sobre un PDF existente. En caso contrario, se crea un nuevo PDF desde cero que contiene una única página.
+
+De forma predeterminada, el generador incluye todos los mecanismos de alerta implementados (5 hasta ahora). Si se desea eliminar los mecanismos que delatan automáticamente al honeytoken y operar en modo sigiloso, se debe usar la opción \texttt{--stealth}. Si la variable de entorno \texttt{SERVER\_URL} está configurada en la terminal, se puede omitir el parámetro \texttt{--server}.
+
+\subsubsection{Credenciales AWS}
+
+Esta feature genera un usuario IAM en AWS con los permisos mínimos. El output del generador consiste en un \textbf{Access Key ID} y un \textbf{Secret Access Key} que deben ser distribuidos como señuelo.
+
+Para la detección, se utiliza una arquitectura basada en CloudTrail y EventBridge, desplegada automáticamente mediante \textbf{Pulumi} (Infrastructure as Code).
+
+\textbf{Componentes de la infraestructura:}
+\begin{itemize}
+    \item \textbf{Custom CloudTrail}: Se crea un Trail personalizado respaldado por un bucket S3 dedicado. Esto es necesario porque el Trail por defecto de AWS no registra los "Data Events" (como \texttt{s3:ListBucket} o \texttt{s3:GetObject}), que son acciones comunes de reconocimiento que realizaría un atacante.
+    \item \textbf{EventBridge Rule}: Una regla monitorea los eventos de CloudTrail filtrando por la identidad del usuario canary.
+    \item \textbf{Webhook}: Al coincidir la regla, se envía el evento completo en formato JSON al servidor TokenSnare.
+\end{itemize}
+
+\textbf{Detección y Alerta:}
+Cuando un atacante utiliza las credenciales (por ejemplo, ejecutando \texttt{aws s3 ls}), CloudTrail registra el evento y EventBridge dispara el webhook.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{aws_sequence_diagram.png}
+\caption{Diagrama de secuencia de la alerta de AWS Honeytoken}
+\label{fig:aws_sequence}
+\end{figure}
+
+Es importante notar que la \textbf{Source IP} que recibe el servidor web corresponde a la infraestructura de AWS (quien ejecuta el webhook), no al atacante. La dirección IP real del atacante (\texttt{sourceIPAddress}) y su User Agent se encuentran dentro del cuerpo JSON de la alerta, en el campo \texttt{detail}.
+
+\textbf{Ejemplo de Payload (simplificado):}
+\begin{lstlisting}
+{
+  "detail-type": "AWS API Call via CloudTrail",
+  "source": "aws.sts",
+  "time": "2025-12-09T02:37:07Z",
+  "detail": {
+    "userIdentity": {
+      "type": "IAMUser",
+      "accessKeyId": "AKIAYZZGSYPVHKLFAFPR",
+      "userName": "backup-admin"  // Username que le asignamos al canario
+    },
+    "eventName": "GetCallerIdentity",
+    "sourceIPAddress": "186.148.225.4", // IP del Atacante
+    "userAgent": "aws-cli/2.24.14 ...",
+    "eventTime": "2025-12-09T02:37:07Z"
+  }
+}
+\end{lstlisting}
+
+\subsection{Tipos de Honeytokens Implementados}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|l|p{10cm}|}
+\hline
+\textbf{Tipo} & \textbf{Mecanismo de Call Home} \\
+\hline
+PDF & JavaScript embebido, OpenAction, AdditionalActions, links visibles e invisibles (5 mecanismos) \\
+\hline
+Word (.docx) & Template externo vinculado (attachedTemplate) \\
+\hline
+QR & URL única codificada que al escanear activa el callback \\
+\hline
+Web (.html) & Tracking pixel (img 1x1) + fetch JavaScript \\
+\hline
+Binario & Ejecutable compilado con Go que realiza HTTP GET \\
+\hline
+AWS & CloudTrail + EventBridge + Webhook (Despliegue con Pulumi) \\
+\hline
+\end{tabular}
+\caption{Tipos de honeytokens implementados}
+\end{table}
+
+\newpage
+
+% ===================
+% 3. MANUAL DE USO
+% ===================
+\section{Manual de Uso y Prueba}
+
+\subsection{Prerrequisitos}
+
+\begin{itemize}
+    \item Docker y Docker Compose instalados
+    \item Conexión a Internet (para build inicial)
+\end{itemize}
+
+\subsection{Despliegue con Docker}
+
+\textbf{Clonar el repositorio:}
+\begin{lstlisting}[language=bash]
+git clone https://github.com/gonzamonas/SegInf-TokenSnare.git
+cd SegInf-TokenSnare
+\end{lstlisting}
+
+\textbf{Iniciar el sistema:}
+\begin{lstlisting}[language=bash]
+docker compose up --build
+\end{lstlisting}
+
+Este comando construirá las imágenes necesarias (incluyendo la CLI) e iniciará el servidor de alertas, mostrando los logs en tiempo real en la terminal.
+
+\subsection{Generación de Honeytokens}
+
+\textbf{Generar un código QR:}
+\begin{lstlisting}[language=bash]
+./cli/run_cli.sh --type qr \
+    --output /output/trampa.png \
+    --server http://localhost:8000
+\end{lstlisting}
+
+\textbf{Generar un PDF:}
+
+1. Generar un PDF Nuevo y Modo No Stealth:
+\begin{lstlisting}[language=bash]
+./cli/run_cli.sh --type pdf \
+    --output informe_secreto.pdf \
+    --server http://localhost:8000
+\end{lstlisting}
+
+2. Infectar PDF Existente y Modo Stealth:
+\begin{lstlisting}[language=bash]
+./cli/run_cli.sh --type pdf \
+    --output contrato_final_token.pdf \
+    --server http://localhost:8000 \
+    --source contrato_original.pdf --stealth
+\end{lstlisting}
+
+\textbf{Generar un documento Word:}
+\begin{lstlisting}[language=bash]
+./cli/run_cli.sh --type word \
+    --output /output/credenciales.docx \
+    --server http://localhost:8000
+\end{lstlisting}
+
+\textbf{Generar una página web:}
+\begin{lstlisting}[language=bash]
+./cli/run_cli.sh --type web \
+    --output /output/interno.html \
+    --server http://localhost:8000
+\end{lstlisting}
+
+\textbf{Generar ejecutables:}
+\begin{lstlisting}[language=bash]
+# Windows
+./cli/run_cli.sh --type bin \
+    --output /output/update.exe \
+    --server http://localhost:8000 --target-os windows
+
+# Linux
+./cli/run_cli.sh --type bin \
+    --output /output/update \
+    --server http://localhost:8000 --target-os linux
+\end{lstlisting}
+
+\textbf{Generar Credenciales AWS:}
+\begin{lstlisting}[language=bash]
+./cli/run_cli.sh --type aws \
+    --server https://mi-ngrok-url.ngrok-free.app \
+    --message "AWS Token for Project X"
+\end{lstlisting}
+
+\textit{Nota: Para que AWS pueda enviar la alerta al servidor, la URL del servidor debe ser accesible desde el internet. Se recomienda utilizar herramientas como ngrok para exponer el servidor local (e.g., \texttt{ngrok http 8000}).}
+
+Los archivos generados se encuentran en el directorio \texttt{./output/}
+
+\subsection{Monitoreo de Activaciones}
+
+Las alertas se visualizarán en la terminal donde se ejecutó \texttt{docker compose up --build}.
+
+\textbf{Ejemplo de alerta:}
+\begin{lstlisting}
+2025-12-08 20:53:15 - WARNING - HONEYTOKEN ACTIVATED!
+  Token ID: bf70a458-0a94-4aa2-80fb-cdca85578e4b
+  Source IP: 172.17.0.1
+  Time: 2025-12-08 23:53:15.123456
+\end{lstlisting}
+
+\subsection{Capturas de Pantalla}
+
+% NOTA: Agregar capturas de pantalla aquí
+% Usar: \includegraphics[width=\textwidth]{nombre_imagen.png}
+
+\textit{[Insertar capturas de pantalla del sistema en funcionamiento]}
+
+\begin{enumerate}
+    \item Captura de la generación de un honeytoken
+    \item Captura de los logs mostrando una activación
+    \item Captura del archivo generado (QR, PDF, etc.)
+\end{enumerate}
+
+\subsection{Detener el Sistema}
+
+\begin{lstlisting}[language=bash]
+docker compose down
+\end{lstlisting}
+
+\newpage
+
+% ===================
+% 4. CONCLUSIONES
+% ===================
+\section{Conclusiones}
+
+El desarrollo de TokenSnare permitió explorar en profundidad los mecanismos de ``call home'' disponibles en diversos formatos de archivo. Las principales conclusiones son:
+
+\textbf{Efectividad de los honeytokens:} Los honeytokens representan una capa de defensa valiosa que complementa las medidas de seguridad tradicionales. Su principal ventaja es la detección temprana de intrusiones con una tasa de falsos positivos prácticamente nula, ya que un honeytoken legítimamente nunca debería ser accedido.
+
+\textbf{Diversidad de mecanismos:} Cada formato de archivo ofrece diferentes vectores para implementar callbacks. Los PDFs son particularmente versátiles con múltiples mecanismos disponibles (5 implementados), mientras que los documentos Word ofrecen un mecanismo silencioso y efectivo mediante templates externos.
+
+\textbf{Importancia de la dockerización:} Empaquetar toda la solución en contenedores Docker simplifica significativamente el despliegue y garantiza reproducibilidad del entorno. Cualquier usuario puede ejecutar el sistema completo con solo tener Docker instalado.
+
+\textbf{Limitaciones identificadas:}
+\begin{itemize}
+    \item Algunos mecanismos dependen de configuraciones del cliente (JavaScript habilitado, etc.)
+    \item Los firewalls y proxies pueden bloquear callbacks salientes
+    \item Algunos antivirus pueden detectar patrones de honeytokens conocidos
+    \item Para uso real, el servidor debe estar expuesto a Internet
+\end{itemize}
+
+\textbf{Trabajo futuro:}
+\begin{itemize}
+    \item Implementar notificaciones por email/Slack/Telegram
+    \item Agregar dashboard web para visualización de activaciones
+    \item Soportar más formatos (Excel con macros, EPUB, SVG)
+    \item Implementar mecanismos de callback vía DNS para evadir firewalls
+\end{itemize}
+
+\newpage
+
+% ===================
+% 5. REFERENCIAS
+% ===================
+\section{Referencias}
+
+\begin{enumerate}
+    \item Canarytokens.org - Thinkst Canary. \url{https://canarytokens.org/}
+
+    \item ``Honeytokens: The Other Honeypot'' - SANS Institute. \url{https://www.sans.org/}
+
+    \item PDF Reference, Adobe Systems. \url{https://www.adobe.com/devnet/pdf/pdf_reference.html}
+
+    \item Office Open XML File Formats - ECMA-376. \url{https://www.ecma-international.org/}
+
+    \item FastAPI Documentation. \url{https://fastapi.tiangolo.com/}
+
+    \item Go Programming Language. \url{https://golang.org/}
+
+    \item Docker Documentation. \url{https://docs.docker.com/}
+
+    \item QR Code Standard - ISO/IEC 18004. \url{https://www.iso.org/}
+\end{enumerate}
+
+\end{document}

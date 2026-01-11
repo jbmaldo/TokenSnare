@@ -1,0 +1,11 @@
+pulumi>=3.0.0,<4.0.0
+pulumi-aws>=7.0.0,<8.0.0
+requests
+reportlab
+PyPDF2
+#binary generator requirements
+pyinstaller
+python-docx
+#qr generator requirements
+qrcode[pil]
+boto3

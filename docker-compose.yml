@@ -1,0 +1,29 @@
+services:
+  tokensnare-server:
+    build: ./server
+    container_name: tokensnare-server
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./server:/app
+      - tokensnare-data:/app/data
+    environment:
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+
+  tokensnare-cli:
+    build: ./cli
+    container_name: tokensnare-cli
+    volumes:
+      - ${HOME}/.aws:/root/.aws:ro
+      - ./output:/app/output
+    environment:
+      - AWS_PROFILE
+      - PULUMI_CONFIG_PASSPHRASE
+      - AWS_DEFAULT_REGION
+    depends_on:
+      - tokensnare-server
+    network_mode: "host"
+
+volumes:
+  tokensnare-data:
